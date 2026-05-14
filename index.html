@@ -298,7 +298,15 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    max-height: 400px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-bright) transparent;
   }
+
+  .history-list::-webkit-scrollbar { width: 4px; }
+  .history-list::-webkit-scrollbar-track { background: transparent; }
+  .history-list::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 4px; }
 
   .history-empty {
     font-family: var(--mono);
@@ -459,9 +467,7 @@
       <button class="btn-clear-history" onclick="clearHistory()">Clear</button>
     </div>
   </div>
-  <div class="history-list" id="history-list">
-    <div class="history-empty" id="history-empty">No scans yet</div>
-  </div>
+  <div class="history-list" id="history-list"></div>
 </div>
 
 <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -469,62 +475,91 @@
 let stream = null, scanning = false, raf = null, lastResult = '';
 let scanHistory = [];
 
+// Load history from localStorage on startup
+try {
+  const saved = localStorage.getItem('qr_scan_history');
+  if (saved) {
+    scanHistory = JSON.parse(saved).map(e => ({ ...e, time: new Date(e.time) }));
+  }
+} catch(e) { scanHistory = []; }
+
 function formatTime(date) {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 function isUrl(str) { return /^https?:\/\//i.test(str); }
 
+function saveHistory() {
+  try { localStorage.setItem('qr_scan_history', JSON.stringify(scanHistory)); } catch(e) {}
+}
+
 function addToHistory(data) {
   scanHistory.unshift({ data, time: new Date() });
+  saveHistory();
   renderHistory();
 }
 
 function renderHistory() {
   const list = document.getElementById('history-list');
-  const empty = document.getElementById('history-empty');
   const count = document.getElementById('history-count');
   count.textContent = '#' + scanHistory.length;
+
+  // Clear all children manually (avoids destroying #history-empty reference)
+  while (list.firstChild) list.removeChild(list.firstChild);
+
   if (scanHistory.length === 0) {
-    list.innerHTML = '';
+    const empty = document.createElement('div');
+    empty.className = 'history-empty';
+    empty.textContent = 'No scans yet';
     list.appendChild(empty);
-    empty.style.display = 'block';
     return;
   }
-  empty.style.display = 'none';
-  list.innerHTML = '';
+
   scanHistory.forEach((entry, i) => {
     const item = document.createElement('div');
     item.className = 'history-item';
+
     const num = document.createElement('span');
     num.className = 'history-num';
-    num.textContent = '#' + (scanHistory.length - i);
+    num.textContent = '#' + (i + 1);
+
     const content = document.createElement('div');
     content.className = 'history-content';
+
     const dataEl = document.createElement('div');
     dataEl.className = 'history-data';
     if (isUrl(entry.data)) {
       const a = document.createElement('a');
       a.href = entry.data; a.target = '_blank'; a.rel = 'noopener noreferrer';
       a.textContent = entry.data; dataEl.appendChild(a);
-    } else { dataEl.textContent = entry.data; }
+    } else {
+      dataEl.textContent = entry.data;
+    }
+
     const timeEl = document.createElement('div');
     timeEl.className = 'history-time';
     timeEl.textContent = formatTime(entry.time);
-    content.appendChild(dataEl); content.appendChild(timeEl);
+
+    content.appendChild(dataEl);
+    content.appendChild(timeEl);
+
     const copyBtn = document.createElement('button');
-    copyBtn.className = 'history-copy'; copyBtn.textContent = 'Copy';
+    copyBtn.className = 'history-copy';
+    copyBtn.textContent = 'Copy';
     copyBtn.onclick = () => {
       navigator.clipboard.writeText(entry.data).catch(() => {});
       copyBtn.textContent = '✓';
       setTimeout(() => copyBtn.textContent = 'Copy', 1500);
     };
-    item.appendChild(num); item.appendChild(content); item.appendChild(copyBtn);
+
+    item.appendChild(num);
+    item.appendChild(content);
+    item.appendChild(copyBtn);
     list.appendChild(item);
   });
 }
 
-function clearHistory() { scanHistory = []; renderHistory(); }
+function clearHistory() { scanHistory = []; saveHistory(); renderHistory(); }
 
 const video = document.getElementById('video');
 const oc = document.getElementById('overlay-canvas');
@@ -681,6 +716,9 @@ function copyResult() {
 function openUrl() {
   window.open(resultTextEl.textContent, '_blank');
 }
+
+// Render any saved history on load
+renderHistory();
 </script>
 </body>
 </html>
